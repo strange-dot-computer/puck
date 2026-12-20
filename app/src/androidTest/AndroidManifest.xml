@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="computer.strange.puck.DesktopImeEditor"
+            android:exported="true"
+            android:taskAffinity="computer.strange.puck.test.editor"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
+</manifest>

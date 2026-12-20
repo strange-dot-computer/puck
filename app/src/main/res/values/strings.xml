@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Puck</string>
+    <string name="accessibility_service_label">Puck Trackpad</string>
+    <string name="accessibility_service_description">Displays a floating resizable trackpad and software cursor so you can reach targets one-handed or control a connected desktop display.</string>
+    <string name="tile_label">Trackpad</string>
+    <string name="tile_subtitle_active">On</string>
+    <string name="tile_subtitle_inactive">Off</string>
+    <string name="tile_subtitle_setup">Setup required</string>
+</resources>

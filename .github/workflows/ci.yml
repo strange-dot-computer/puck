@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Build, Unit Tests & Play Compliance Audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
+
+      - name: Run JVM unit tests (play + personal)
+        run: ./gradlew :app:testPlayDebugUnitTest :app:testPersonalDebugUnitTest
+
+      - name: Compile instrumented test variants
+        run: ./gradlew :app:compilePlayDebugAndroidTestKotlin :app:compilePersonalDebugAndroidTestKotlin
+
+      - name: Assemble debug APKs and minified Play release AAB
+        run: ./gradlew :app:assemblePlayDebug :app:assemblePersonalDebug :app:bundlePlayRelease
+
+      - name: Audit Play APK for Play Store compliance invariants
+        run: |
+          set -euo pipefail
+          PLAY_APK="app/build/outputs/apk/play/debug/app-play-debug.apk"
+          PERSONAL_APK="app/build/outputs/apk/personal/debug/app-personal-debug.apk"
+          AAPT2=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 | sort -V | tail -n 1)
+          DEXDUMP=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name dexdump | sort -V | tail -n 1)
+
+          echo "Using aapt2: $AAPT2"
+          PLAY_XML=$("$AAPT2" dump xmltree "$PLAY_APK" --file AndroidManifest.xml)
+          PERSONAL_XML=$("$AAPT2" dump xmltree "$PERSONAL_APK" --file AndroidManifest.xml)
+
+          # UpsideDownTileService excluded from Play manifest and included in Personal manifest
+          if echo "$PLAY_XML" | grep -q "UpsideDownTileService"; then
+            echo "ERROR: UpsideDownTileService leaked into Play manifest" >&2
+            exit 1
+          fi
+          if ! echo "$PERSONAL_XML" | grep -q "UpsideDownTileService"; then
+            echo "ERROR: UpsideDownTileService missing from Personal manifest" >&2
+            exit 1
+          fi
+
+          # HiddenApiBypass and rotation controller absent from Play DEX
+          TMPDIR=$(mktemp -d)
+          unzip -q "$PLAY_APK" 'classes*.dex' -d "$TMPDIR"
+          PLAY_CLASSES=$("$DEXDUMP" "$TMPDIR"/classes*.dex | grep "Class descriptor")
+          if echo "$PLAY_CLASSES" | grep -qi "hiddenapibypass"; then
+            echo "ERROR: HiddenApiBypass found in Play DEX" >&2
+            exit 1
+          fi
+          if echo "$PLAY_CLASSES" | grep -qE "UpsideDown(RotationController|TileService)"; then
+            echo "ERROR: Upside-down rotation classes leaked into Play DEX" >&2
+            exit 1
+          fi
+          rm -rf "$TMPDIR"
+          echo "Play compliance audit passed."
